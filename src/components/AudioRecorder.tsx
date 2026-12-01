@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, Square, Trash2, Volume2, AlertCircle } from "lucide-react";
 import type { Translations } from "@/lib/i18n";
 
@@ -22,21 +22,21 @@ export default function AudioRecorder({
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const audioUrl = useMemo(
+    () => (audioBlob ? URL.createObjectURL(audioBlob) : null),
+    [audioBlob]
+  );
+
   useEffect(() => {
-    if (!audioBlob) {
-      setAudioUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(audioBlob);
-    setAudioUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [audioBlob]);
+    return () => {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+    };
+  }, [audioUrl]);
 
   useEffect(() => {
     return () => {

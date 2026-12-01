@@ -1,14 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Part } from "@google/genai";
+import { Part } from "@google/genai";
+import { generateStructuredJson, parseSafeJson } from "@/lib/gemini";
 import { CLINICAL_INTAKE_SYSTEM_INSTRUCTION } from "@/lib/prompts";
 import { HandoffSchema, handoffResponseJsonSchema } from "@/lib/schema";
 
-const MODEL_CHAIN = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.5-flash",
-  "gemini-3.6-flash",
-] as const;
-const PER_MODEL_TIMEOUT_MS = 12000;
 const MAX_TOTAL_BYTES = 4 * 1024 * 1024; // 4 MB cap for Vercel serverless functions
 
 export async function POST(request: NextRequest) {
@@ -29,7 +24,6 @@ export async function POST(request: NextRequest) {
     const previousContext = (formData.get("previousContext") as string | null)?.trim() || "";
     const audioFile = formData.get("audio") as File | null;
 
-    // Support both `reports` (images/PDFs) and legacy `image` field
     const reportFiles: File[] = [];
     for (const entry of formData.getAll("reports")) {
       if (entry instanceof File && entry.size > 0) reportFiles.push(entry);
@@ -74,7 +68,8 @@ export async function POST(request: NextRequest) {
         );
       }
       const audioBuffer = Buffer.from(await audioFile.arrayBuffer());
-      const cleanMime = (audioFile.type || "audio/webm").split(";")[0].trim();
+      let cleanMime = (audioFile.type || "audio/webm").split(";")[0].trim();
+      if (cleanMime === "video/webm") cleanMime = "audio/webm";
       parts.push({
         inlineData: {
           mimeType: cleanMime || "audio/webm",
@@ -113,60 +108,16 @@ export async function POST(request: NextRequest) {
 
     parts.push({ text: promptSegments.join("\n\n") });
 
-    const ai = new GoogleGenAI({ apiKey });
-
-    let modelUsed: string = MODEL_CHAIN[0];
-    let rawText: string | undefined;
-    let lastError: unknown;
-
-    for (const candidateModel of MODEL_CHAIN) {
-      modelUsed = candidateModel;
-      try {
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: candidateModel,
-            contents: [{ role: "user", parts }],
-            config: {
-              systemInstruction: CLINICAL_INTAKE_SYSTEM_INSTRUCTION,
-              responseMimeType: "application/json",
-              responseSchema: handoffResponseJsonSchema,
-            },
-          }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => {
-              const timeoutErr = new Error(`Model ${candidateModel} timed out after 15s`);
-              (timeoutErr as { status?: number }).status = 504;
-              reject(timeoutErr);
-            }, PER_MODEL_TIMEOUT_MS)
-          ),
-        ]);
-        rawText = response.text;
-        if (rawText) break;
-      } catch (err: unknown) {
-        lastError = err;
-        const status = (err as { status?: number })?.status;
-        // Only try next model on transient availability/timeout/not-found errors
-        if (status === 404 || status === 429 || status === 503 || status === 504) {
-          continue;
-        }
-        throw err;
-      }
-    }
-
-    if (!rawText && lastError) {
-      throw lastError;
-    }
-
-    if (!rawText) {
-      return NextResponse.json(
-        { error: "AI returned an empty response. Please try again." },
-        { status: 502 }
-      );
-    }
+    const { rawText, modelUsed } = await generateStructuredJson({
+      apiKey,
+      parts,
+      systemInstruction: CLINICAL_INTAKE_SYSTEM_INSTRUCTION,
+      responseSchema: handoffResponseJsonSchema as unknown as Record<string, unknown>,
+    });
 
     let parsedJson: unknown;
     try {
-      parsedJson = JSON.parse(rawText);
+      parsedJson = parseSafeJson(rawText);
     } catch {
       return NextResponse.json(
         { error: "AI response was not valid JSON. Please try again." },

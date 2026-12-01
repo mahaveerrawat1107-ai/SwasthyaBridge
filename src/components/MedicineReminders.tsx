@@ -106,7 +106,15 @@ export default function MedicineReminders({
   onBack,
 }: MedicineRemindersProps) {
   const storageKey = `${STORAGE_KEY}_${phoneNumber.replace(/\s+/g, "")}`;
-  const [items, setItems] = useState<ReminderItem[]>([]);
+  const [items, setItems] = useState<ReminderItem[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [duplicateWarnings, setDuplicateWarnings] = useState<string[]>([]);
   const [dietExtractedFlag, setDietExtractedFlag] = useState(false);
   const [isScanning, setIsScanning] = useState(false);
@@ -119,15 +127,6 @@ export default function MedicineReminders({
   // Manual fallback form
   const [medName, setMedName] = useState("");
   const [slot, setSlot] = useState<"morning" | "afternoon" | "night">("morning");
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      setItems(saved ? JSON.parse(saved) : []);
-    } catch {
-      // Ignore
-    }
-  }, [storageKey]);
 
   const persist = (next: ReminderItem[]) => {
     setItems(next);
@@ -563,7 +562,8 @@ export default function MedicineReminders({
             {lang === "hi" ? "आज की दवाइयाँ और अलार्म" : "Today's Medicine Schedule"}
           </h3>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-700">
-            {items.length} {lang === "hi" ? "अलार्म" : "Alarms"}
+            {items.length}{" "}
+            {lang === "hi" ? "अलार्म" : items.length === 1 ? "Alarm" : "Alarms"}
           </span>
         </div>
 

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertCircle,
@@ -88,7 +88,6 @@ export default function HomePage() {
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [micError, setMicError] = useState<string | null>(null);
 
   // Reports & optional notes
@@ -96,26 +95,41 @@ export default function HomePage() {
   const [textInput, setTextInput] = useState("");
   const [isReplyMode, setIsReplyMode] = useState(false);
 
-  // API state
+  // API & Voice playback state
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<HandoffData | null>(null);
   const [scannedDiet, setScannedDiet] = useState<DietCareData | null>(null);
   const [modelUsed, setModelUsed] = useState<string | null>(null);
+  const [autoVoiceEnabled, setAutoVoiceEnabled] = useState(true);
+  const [isAiSpeaking, setIsAiSpeaking] = useState(false);
+
+  const stopAllSpeech = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsAiSpeaking(false);
+  };
+
+  const navigateTo = (tab: ActiveTab) => {
+    stopAllSpeech();
+    setActiveTab(tab);
+  };
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<BlobPart[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  const audioUrl = useMemo(
+    () => (audioBlob ? URL.createObjectURL(audioBlob) : null),
+    [audioBlob]
+  );
+
   useEffect(() => {
-    if (!audioBlob) {
-      setAudioUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(audioBlob);
-    setAudioUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [audioBlob]);
+    return () => {
+      if (audioUrl) URL.revokeObjectURL(audioUrl);
+    };
+  }, [audioUrl]);
 
   useEffect(() => {
     return () => {
@@ -138,6 +152,7 @@ export default function HomePage() {
   };
 
   const startRecording = async () => {
+    stopAllSpeech();
     setMicError(null);
     setError(null);
 
@@ -271,6 +286,7 @@ export default function HomePage() {
   };
 
   const handleReset = () => {
+    stopAllSpeech();
     setAudioBlob(null);
     setSeconds(0);
     setReportFiles([]);
@@ -346,24 +362,24 @@ export default function HomePage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-100 text-slate-900">
-      {/* DESKTOP LEFT SIDEBAR (Deep Clinical Navy) */}
-      <aside className="hidden md:flex md:w-64 lg:w-72 md:flex-col md:fixed md:inset-y-0 bg-slate-900 text-slate-100 shadow-xl">
-        <div className="flex h-16 items-center gap-3 border-b border-slate-800 px-5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-emerald-500 text-white shadow-md">
+    <div className="flex min-h-screen bg-gradient-to-br from-slate-100 via-indigo-50/40 to-teal-50/40 text-slate-900">
+      {/* DESKTOP LEFT SIDEBAR (Midnight Indigo Clinical Theme) */}
+      <aside className="hidden md:flex md:w-64 lg:w-72 md:flex-col md:fixed md:inset-y-0 bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-900 text-slate-100 shadow-2xl print:hidden">
+        <div className="flex h-16 items-center gap-3 border-b border-indigo-900/60 px-5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-teal-500 to-emerald-500 text-white shadow-md">
             <Activity className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-base font-bold tracking-tight text-white">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[15px] font-bold tracking-tight text-white">
                 SwasthyaBridge
               </span>
-              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30">
-                Clinical AI
+              <span className="shrink-0 rounded-full bg-indigo-500/25 px-2 py-0.5 text-[10px] font-bold text-indigo-200 border border-indigo-400/30">
+                AI
               </span>
             </div>
-            <p className="truncate text-[11px] text-slate-400">
-              Multilingual OPD Intake
+            <p className="truncate text-[11px] text-indigo-300/80">
+              Personal Doctor Companion
             </p>
           </div>
         </div>
@@ -376,11 +392,11 @@ export default function HomePage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateTo(item.id)}
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
                   isActive
-                    ? "bg-gradient-to-r from-teal-600 to-emerald-600 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    ? "bg-gradient-to-r from-indigo-600 via-teal-600 to-emerald-600 text-white shadow-md"
+                    : "text-slate-300 hover:bg-indigo-900/50 hover:text-white"
                 }`}
               >
                 <span className="flex items-center gap-3">
@@ -392,7 +408,13 @@ export default function HomePage() {
                   {item.label}
                 </span>
                 {item.badge && (
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-slate-900" />
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${
+                      isActive
+                        ? "bg-white ring-2 ring-white/40"
+                        : "bg-emerald-400"
+                    }`}
+                  />
                 )}
               </button>
             );
@@ -455,10 +477,10 @@ export default function HomePage() {
       {/* MAIN CONTENT SHELL */}
       <div className="flex flex-1 flex-col md:pl-64 lg:pl-72">
         {/* STICKY TOP NAVBAR */}
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-indigo-100 bg-white/90 px-4 backdrop-blur sm:px-6 print:hidden">
           <div className="flex items-center gap-3">
             {/* Mobile Brand */}
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600 to-emerald-600 text-white md:hidden">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 via-teal-600 to-emerald-600 text-white md:hidden">
               <Activity className="h-5 w-5" />
             </div>
             <div>
@@ -466,24 +488,36 @@ export default function HomePage() {
                 <h1 className="text-sm font-bold text-slate-900 sm:text-base">
                   {navItems.find((n) => n.id === activeTab)?.label}
                 </h1>
-                <span className="hidden sm:inline-flex rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800">
+                <span className="hidden sm:inline-flex rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
                   ASHA / Family Assisted Mode
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 md:hidden">
-                SwasthyaBridge • Non-Diagnostic AI
+                SwasthyaBridge • Personal Doctor AI
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Global Stop AI Voice Button */}
+            {isAiSpeaking && (
+              <button
+                type="button"
+                onClick={stopAllSpeech}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm animate-pulse hover:bg-rose-700"
+              >
+                <Square className="h-3 w-3 fill-current" />
+                {lang === "hi" ? "AI रोकें" : "Stop AI"}
+              </button>
+            )}
+
             {/* Quick Sample Shortcut */}
             <button
               type="button"
-              onClick={() => setActiveTab("samples")}
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+              onClick={() => navigateTo("samples")}
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5 text-xs font-semibold text-indigo-800 transition hover:bg-indigo-100"
             >
-              <FlaskConical className="h-3.5 w-3.5 text-teal-700" />
+              <FlaskConical className="h-3.5 w-3.5 text-indigo-700" />
               {lang === "hi" ? "Sample डेमो" : "Sample Demo"}
             </button>
 
@@ -593,7 +627,7 @@ export default function HomePage() {
                       <button
                         type="button"
                         onClick={startRecording}
-                        className="flex min-h-[72px] w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 px-6 py-4 text-lg font-bold text-white shadow-md transition hover:from-teal-700 hover:to-emerald-700 active:scale-[0.99]"
+                        className="flex min-h-[72px] w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-teal-600 to-emerald-600 px-6 py-4 text-lg font-bold text-white shadow-lg transition hover:from-indigo-700 hover:via-teal-700 hover:to-emerald-700 active:scale-[0.99]"
                       >
                         <Mic className="h-7 w-7" />
                         बोलना शुरू करें (Tap to Speak)
@@ -642,7 +676,7 @@ export default function HomePage() {
                         <button
                           type="button"
                           onClick={() => submitIntake()}
-                          className="flex min-h-[64px] w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 px-6 py-4 text-lg font-bold text-white shadow-md transition hover:from-teal-800 hover:to-emerald-800"
+                          className="flex min-h-[64px] w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-indigo-700 via-teal-700 to-emerald-700 px-6 py-4 text-lg font-bold text-white shadow-lg transition hover:from-indigo-800 hover:via-teal-800 hover:to-emerald-800"
                         >
                           <Sparkles className="h-6 w-6" />
                           डॉक्टर के लिए पर्ची बनाएं (Create Handoff)
@@ -913,9 +947,12 @@ export default function HomePage() {
                   modelUsed={modelUsed}
                   isLoading={isLoading}
                   lang={lang}
+                  autoVoiceEnabled={autoVoiceEnabled}
+                  onToggleAutoVoice={() => setAutoVoiceEnabled((v) => !v)}
+                  onSpeechStateChange={(speaking) => setIsAiSpeaking(speaking)}
                   onAddVoiceReply={handleAddVoiceReply}
-                  onOpenReminders={() => setActiveTab("reminders")}
-                  onOpenDiet={() => setActiveTab("diet")}
+                  onOpenReminders={() => navigateTo("reminders")}
+                  onOpenDiet={() => navigateTo("diet")}
                   onReset={handleReset}
                 />
               ) : (
@@ -955,6 +992,7 @@ export default function HomePage() {
           {/* TAB 3: MEDICINE REMINDERS */}
           {activeTab === "reminders" && (
             <MedicineReminders
+              key={loggedInPhone}
               lang={lang}
               phoneNumber={loggedInPhone}
               suggestedMeds={result?.doctor_handoff.medications_and_history || []}
@@ -1041,7 +1079,7 @@ export default function HomePage() {
       {/* MOBILE BOTTOM TAB BAR */}
       <nav
         aria-label="Mobile Navigation"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-indigo-100 bg-white/95 backdrop-blur md:hidden print:hidden"
       >
         <div className="grid grid-cols-4">
           {mobileNavItems.map((item) => {
@@ -1051,9 +1089,9 @@ export default function HomePage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => navigateTo(item.id)}
                 className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition ${
-                  isActive ? "text-teal-700" : "text-slate-500 hover:text-slate-800"
+                  isActive ? "text-indigo-700" : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <div className="relative">

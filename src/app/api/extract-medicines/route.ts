@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { GoogleGenAI, Part } from "@google/genai";
+import { Part } from "@google/genai";
 import { z } from "zod";
+import { generateStructuredJson, parseSafeJson } from "@/lib/gemini";
 
-const MODEL_CHAIN = [
-  "gemini-3.5-flash-lite",
-  "gemini-3.5-flash",
-  "gemini-3.6-flash",
-] as const;
-const PER_MODEL_TIMEOUT_MS = 12000;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 const ExtractedMedicineSchema = z.object({
@@ -161,53 +156,24 @@ export async function POST(request: NextRequest) {
       },
     ];
 
-    const ai = new GoogleGenAI({ apiKey });
-    let rawText: string | undefined;
-    let modelUsed: string = MODEL_CHAIN[0];
-    let lastError: unknown;
+    const { rawText, modelUsed } = await generateStructuredJson({
+      apiKey,
+      parts,
+      systemInstruction: EXTRACT_SYSTEM_INSTRUCTION,
+      responseSchema: extractJsonSchema as unknown as Record<string, unknown>,
+    });
 
-    for (const candidateModel of MODEL_CHAIN) {
-      modelUsed = candidateModel;
-      try {
-        const response = await Promise.race([
-          ai.models.generateContent({
-            model: candidateModel,
-            contents: [{ role: "user", parts }],
-            config: {
-              systemInstruction: EXTRACT_SYSTEM_INSTRUCTION,
-              responseMimeType: "application/json",
-              responseSchema: extractJsonSchema,
-            },
-          }),
-          new Promise<never>((_, reject) =>
-            setTimeout(() => {
-              const err = new Error(`Model ${candidateModel} timed out`);
-              (err as { status?: number }).status = 504;
-              reject(err);
-            }, PER_MODEL_TIMEOUT_MS)
-          ),
-        ]);
-        rawText = response.text;
-        if (rawText) break;
-      } catch (err: unknown) {
-        lastError = err;
-        const status = (err as { status?: number })?.status;
-        if (status === 404 || status === 429 || status === 503 || status === 504) {
-          continue;
-        }
-        throw err;
-      }
-    }
-
-    if (!rawText && lastError) throw lastError;
-    if (!rawText) {
+    let parsedJson: unknown;
+    try {
+      parsedJson = parseSafeJson(rawText);
+    } catch {
       return NextResponse.json(
-        { error: "AI returned an empty response." },
+        { error: "AI response was not valid JSON. Please try again." },
         { status: 502 }
       );
     }
 
-    const parsed = ExtractResponseSchema.safeParse(JSON.parse(rawText));
+    const parsed = ExtractResponseSchema.safeParse(parsedJson);
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Could not parse prescription structure." },

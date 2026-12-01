@@ -13,12 +13,14 @@ import {
   MessageSquareHeart,
   Mic,
   Pill,
+  Printer,
   RotateCcw,
   ShieldAlert,
   Sparkles,
   Square,
   Stethoscope,
   Volume2,
+  VolumeX,
 } from "lucide-react";
 import type { HandoffResult as HandoffData } from "@/lib/schema";
 
@@ -27,6 +29,9 @@ interface HandoffResultProps {
   modelUsed: string | null;
   isLoading: boolean;
   lang: "en" | "hi";
+  autoVoiceEnabled: boolean;
+  onToggleAutoVoice: () => void;
+  onSpeechStateChange?: (isSpeaking: boolean) => void;
   onAddVoiceReply: () => void;
   onOpenReminders: () => void;
   onOpenDiet: () => void;
@@ -56,6 +61,9 @@ export default function HandoffResult({
   modelUsed,
   isLoading,
   lang,
+  autoVoiceEnabled,
+  onToggleAutoVoice,
+  onSpeechStateChange,
   onAddVoiceReply,
   onOpenReminders,
   onOpenDiet,
@@ -66,17 +74,27 @@ export default function HandoffResult({
   const [loadingStep, setLoadingStep] = useState(1);
 
   useEffect(() => {
-    if (!isLoading) {
-      setLoadingStep(1);
-      return;
-    }
+    onSpeechStateChange?.(speakingMode !== "none");
+  }, [speakingMode, onSpeechStateChange]);
+
+  useEffect(() => {
+    if (!isLoading) return;
+    const t0 = setTimeout(() => setLoadingStep(1), 0);
     const t1 = setTimeout(() => setLoadingStep(2), 1400);
     const t2 = setTimeout(() => setLoadingStep(3), 2800);
     return () => {
+      clearTimeout(t0);
       clearTimeout(t1);
       clearTimeout(t2);
     };
   }, [isLoading]);
+
+  const stopSpeech = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMode("none");
+  };
 
   const speakText = (
     text: string,
@@ -100,38 +118,35 @@ export default function HandoffResult({
       utterance.lang = "en-IN";
     }
     utterance.rate = 0.95;
+    utterance.onstart = () => setSpeakingMode(mode);
     utterance.onend = () => setSpeakingMode("none");
     utterance.onerror = () => setSpeakingMode("none");
 
-    setSpeakingMode(mode);
     window.speechSynthesis.speak(utterance);
   };
 
-  // Auto-speak AI cross-questions conversationally when new result arrives
+  // Speak conversational cross-questions only when autoVoiceEnabled is true
   useEffect(() => {
-    if (!result || isLoading) return;
+    if (!result || isLoading || !autoVoiceEnabled) return;
     const questions = result.clarification_questions_for_patient;
+    let speakTimer: ReturnType<typeof setTimeout> | null = null;
     if (questions && questions.length > 0) {
       const intro =
         result.detected_language === "english"
-          ? `Hello, I noted your symptoms. To help the doctor, could you also tell me: ${questions.join(" ")}`
-          : `नमस्ते, मैंने आपकी बात समझ ली है। डॉक्टर के लिए बस यह छोटी बातें और बता दें: ${questions.join(" ")}`;
-      speakText(intro, "questions", result.detected_language);
+          ? `Hello, I have listened carefully. To help your doctor, could you please tell me: ${questions.join(" ")}`
+          : `नमस्ते जी, मैंने आपकी पूरी बात ध्यान से सुन ली है। डॉक्टर को सही जानकारी देने के लिए बस यह बता दें: ${questions.join(" ")}`;
+      speakTimer = setTimeout(() => {
+        speakText(intro, "questions", result.detected_language);
+      }, 120);
     }
     return () => {
+      if (speakTimer) clearTimeout(speakTimer);
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result]);
-
-  const stopSpeech = () => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    setSpeakingMode("none");
-  };
 
   const handleToggleRecapSpeech = () => {
     if (!result) return;
@@ -185,14 +200,14 @@ export default function HandoffResult({
 
   if (isLoading) {
     const steps = [
-      "1. आपकी बात सुनी जा रही है...",
-      "2. जानकारी समझी जा रही है...",
-      "3. डॉक्टर की पर्ची तैयार हो रही है...",
+      lang === "hi" ? "1. डॉक्टर साथी आपकी बात सुन रहे हैं..." : "1. Listening carefully to patient...",
+      lang === "hi" ? "2. लक्षण और रिपोर्ट समझे जा रहे हैं..." : "2. Structuring symptoms & reports...",
+      lang === "hi" ? "3. डॉक्टर के लिए पर्ची तैयार हो रही है..." : "3. Preparing Doctor Handoff Brief...",
     ];
     return (
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <div className="rounded-3xl border border-indigo-200 bg-white p-6 shadow-md sm:p-8">
         <div className="mx-auto max-w-md text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-teal-50 text-teal-700">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-indigo-50 text-indigo-700">
             <Sparkles className="h-7 w-7 animate-pulse" />
           </div>
           <h3 className="mt-4 text-lg font-bold text-slate-900">
@@ -208,13 +223,13 @@ export default function HandoffResult({
                   key={label}
                   className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold transition ${
                     active
-                      ? "border-teal-200 bg-teal-50 text-teal-900"
+                      ? "border-indigo-200 bg-indigo-50 text-indigo-950"
                       : "border-slate-100 bg-slate-50 text-slate-400"
                   }`}
                 >
                   <span
                     className={`h-2.5 w-2.5 rounded-full ${
-                      active ? "bg-teal-600 animate-pulse" : "bg-slate-300"
+                      active ? "bg-indigo-600 animate-pulse" : "bg-slate-300"
                     }`}
                   />
                   <span>{label}</span>
@@ -237,42 +252,85 @@ export default function HandoffResult({
 
   return (
     <div className="space-y-5">
+      {/* Global Stop AI Voice Strip when speaking */}
+      {speakingMode !== "none" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3 shadow-sm print:hidden">
+          <span className="flex items-center gap-2 text-sm font-bold text-rose-900">
+            <Volume2 className="h-5 w-5 animate-bounce text-rose-600" />
+            {lang === "hi"
+              ? "AI डॉक्टर साथी अभी बोल रहे हैं..."
+              : "Dr. Swasthya AI Voice is speaking..."}
+          </span>
+          <button
+            type="button"
+            onClick={stopSpeech}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-rose-700"
+          >
+            <Square className="h-4 w-4 fill-current" />
+            {lang === "hi" ? "आवाज़ रोकें (Stop AI)" : "Stop AI Voice"}
+          </button>
+        </div>
+      )}
+
       {/* 1. ELDER-FRIENDLY PATIENT RECAP CARD FIRST */}
-      <div className="rounded-3xl border-2 border-teal-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="rounded-3xl border-2 border-indigo-200 bg-white p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-teal-800">
-            <MessageSquareHeart className="h-5 w-5" />
+          <div className="flex items-center gap-2 text-indigo-900">
+            <MessageSquareHeart className="h-5 w-5 text-indigo-600" />
             <h2 className="text-base font-bold uppercase tracking-wide">
               {lang === "hi"
-                ? `मरीज़ के लिए सारांश (${result.patient_recap.language_label})`
-                : `Patient Recap (${result.patient_recap.language_label})`}
+                ? `डॉक्टर साथी की बात (${result.patient_recap.language_label})`
+                : `Personal Care Companion Recap (${result.patient_recap.language_label})`}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={handleToggleRecapSpeech}
-            className={`inline-flex min-h-[46px] items-center gap-2 rounded-2xl px-4 py-2 text-sm font-bold shadow-sm transition ${
-              speakingMode === "recap"
-                ? "bg-rose-600 text-white hover:bg-rose-700"
-                : "bg-teal-700 text-white hover:bg-teal-800"
-            }`}
-          >
-            {speakingMode === "recap" ? (
-              <>
-                <Square className="h-4 w-4 fill-current" />
-                रोकें (Stop)
-              </>
-            ) : (
-              <>
-                <Volume2 className="h-5 w-5" />
-                आवाज़ में सुनें (Listen Recap)
-              </>
-            )}
-          </button>
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => {
+                if (autoVoiceEnabled) stopSpeech();
+                onToggleAutoVoice();
+              }}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+            >
+              {autoVoiceEnabled ? (
+                <>
+                  <Volume2 className="h-4 w-4 text-indigo-600" />
+                  {lang === "hi" ? "Auto-Voice: ON" : "Auto-Voice: ON"}
+                </>
+              ) : (
+                <>
+                  <VolumeX className="h-4 w-4 text-slate-400" />
+                  {lang === "hi" ? "Auto-Voice: OFF" : "Auto-Voice: OFF"}
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleRecapSpeech}
+              className={`inline-flex min-h-[44px] items-center gap-2 rounded-2xl px-4 py-2 text-xs sm:text-sm font-bold shadow-sm transition ${
+                speakingMode === "recap"
+                  ? "bg-rose-600 text-white hover:bg-rose-700"
+                  : "bg-gradient-to-r from-indigo-600 to-teal-600 text-white hover:from-indigo-700 hover:to-teal-700"
+              }`}
+            >
+              {speakingMode === "recap" ? (
+                <>
+                  <Square className="h-4 w-4 fill-current" />
+                  {lang === "hi" ? "रोकें (Stop)" : "Stop"}
+                </>
+              ) : (
+                <>
+                  <Volume2 className="h-5 w-5" />
+                  {lang === "hi" ? "आवाज़ में सुनें" : "Listen Recap"}
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
-        <p className="mt-4 rounded-2xl bg-slate-50 p-4 text-lg leading-relaxed font-medium text-slate-900 sm:text-xl">
+        <p className="mt-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 text-lg leading-relaxed font-medium text-slate-900 sm:text-xl">
           {result.patient_recap.summary_text}
         </p>
 
@@ -284,9 +342,9 @@ export default function HandoffResult({
         )}
       </div>
 
-      {/* 2. CONVERSATIONAL AI VOICE CROSS-QUESTIONING BOX */}
+      {/* 2. CONVERSATIONAL AI DOCTOR CROSS-QUESTIONING BOX */}
       {hasClarifications && (
-        <div className="rounded-3xl border-2 border-amber-300 bg-amber-50 p-5 shadow-sm sm:p-6">
+        <div className="rounded-3xl border-2 border-amber-300 bg-amber-50 p-5 shadow-sm sm:p-6 print:hidden">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-500 text-white">
@@ -299,38 +357,44 @@ export default function HandoffResult({
               <div>
                 <h3 className="text-lg font-bold text-amber-950">
                   {speakingMode === "questions"
-                    ? "AI आपसे पूछ रहा है... (AI Speaking)"
-                    : "AI के फॉलो-अप सवाल (Voice Clarification)"}
+                    ? lang === "hi"
+                      ? "AI डॉक्टर सवाल पूछ रहे हैं... (Speaking)"
+                      : "Dr. Swasthya is asking... (Speaking)"
+                    : lang === "hi"
+                      ? "AI के फॉलो-अप सवाल (Voice Clarification)"
+                      : "Follow-Up Questions from Dr. Swasthya"}
                 </h3>
                 <p className="text-xs font-medium text-amber-800">
                   {lang === "hi"
-                    ? "पढ़ने की ज़रूरत नहीं—AI खुद सवाल बोलकर पूछ रहा है। नीचे 'जवाब बोलें' दबाकर उत्तर दें।"
-                    : "AI speaks these clarifying questions aloud—tap 'Reply by Voice' to answer."}
+                    ? "आप कभी भी 'Stop AI' दबाकर आवाज़ रोक सकते हैं, या 'जवाब बोलकर दें' से उत्तर जोड़ सकते हैं।"
+                    : "Tap 'Stop AI' anytime to pause speech, or tap 'Reply by Voice' to answer."}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleToggleQuestionsSpeech}
-              className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-sm transition ${
-                speakingMode === "questions"
-                  ? "bg-rose-600 text-white hover:bg-rose-700"
-                  : "bg-white text-amber-900 border border-amber-300 hover:bg-amber-100"
-              }`}
-            >
-              {speakingMode === "questions" ? (
-                <>
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  रोकें (Stop AI)
-                </>
-              ) : (
-                <>
-                  <Volume2 className="h-4 w-4" />
-                  सवाल फिर सुनें (Replay AI)
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleToggleQuestionsSpeech}
+                className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold shadow-sm transition ${
+                  speakingMode === "questions"
+                    ? "bg-rose-600 text-white hover:bg-rose-700"
+                    : "bg-white text-amber-900 border border-amber-300 hover:bg-amber-100"
+                }`}
+              >
+                {speakingMode === "questions" ? (
+                  <>
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    {lang === "hi" ? "रोकें (Stop AI)" : "Stop AI"}
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-4 w-4" />
+                    {lang === "hi" ? "सवाल सुनें (Speak)" : "Speak Questions"}
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           <ul className="mt-3 list-disc space-y-1.5 pl-6 text-sm sm:text-base font-medium text-amber-950">
@@ -342,17 +406,30 @@ export default function HandoffResult({
             ))}
           </ul>
 
-          <button
-            type="button"
-            onClick={() => {
-              stopSpeech();
-              onAddVoiceReply();
-            }}
-            className="mt-4 inline-flex min-h-[52px] items-center gap-2 rounded-2xl bg-amber-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-amber-700"
-          >
-            <Mic className="h-5 w-5" />
-            जवाब बोलकर दें (Reply by Voice)
-          </button>
+          <div className="mt-4 flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                stopSpeech();
+                onAddVoiceReply();
+              }}
+              className="inline-flex min-h-[50px] items-center gap-2 rounded-2xl bg-amber-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-amber-700"
+            >
+              <Mic className="h-5 w-5" />
+              {lang === "hi" ? "जवाब बोलकर दें (Reply by Voice)" : "Reply by Voice"}
+            </button>
+
+            {speakingMode !== "none" && (
+              <button
+                type="button"
+                onClick={stopSpeech}
+                className="inline-flex min-h-[50px] items-center gap-2 rounded-2xl border-2 border-rose-300 bg-white px-4 py-3 text-sm font-bold text-rose-700 hover:bg-rose-50"
+              >
+                <Square className="h-4 w-4 fill-current" />
+                {lang === "hi" ? "AI आवाज़ बंद करें" : "Stop Speaking"}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -362,7 +439,7 @@ export default function HandoffResult({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-base font-bold text-slate-900">
-                <Stethoscope className="h-5 w-5 text-teal-700" />
+                <Stethoscope className="h-5 w-5 text-indigo-700" />
                 Detailed Doctor Handoff Brief (English)
               </span>
               <span
@@ -384,11 +461,10 @@ export default function HandoffResult({
         </div>
 
         <div className="space-y-4 p-5">
-          {/* Chief Complaint + Timeline */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                <FileText className="h-3.5 w-3.5 text-teal-700" />
+                <FileText className="h-3.5 w-3.5 text-indigo-600" />
                 Chief Complaint
               </p>
               <p className="mt-1.5 text-sm font-bold text-slate-900">
@@ -397,16 +473,15 @@ export default function HandoffResult({
             </div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                <Clock className="h-3.5 w-3.5 text-teal-700" />
+                <Clock className="h-3.5 w-3.5 text-indigo-600" />
                 Symptom Timeline
               </p>
               <p className="mt-1.5 text-sm text-slate-800">{h.symptom_timeline}</p>
             </div>
           </div>
 
-          {/* History of Present Illness (Detailed Clinical Narrative) */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+          <div className="rounded-2xl border border-indigo-100 bg-indigo-50/30 p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-indigo-900">
               History of Present Illness (HPI)
             </p>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-800">
@@ -414,7 +489,6 @@ export default function HandoffResult({
             </p>
           </div>
 
-          {/* Reported Symptoms */}
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
               Reported Symptoms
@@ -435,7 +509,6 @@ export default function HandoffResult({
             </div>
           </div>
 
-          {/* Red Flags & Risk Factors + Recommended Clinical Focus */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-rose-900">
@@ -470,7 +543,6 @@ export default function HandoffResult({
             </div>
           </div>
 
-          {/* Past Report Findings */}
           {h.past_report_findings.length > 0 && (
             <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-teal-900">
@@ -485,11 +557,10 @@ export default function HandoffResult({
             </div>
           )}
 
-          {/* Medications & Allergies */}
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 p-4">
               <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500">
-                <Pill className="h-3.5 w-3.5 text-teal-700" />
+                <Pill className="h-3.5 w-3.5 text-indigo-600" />
                 Medications & History
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-4 text-xs sm:text-sm text-slate-700">
@@ -525,7 +596,7 @@ export default function HandoffResult({
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-700">
-              <HelpCircle className="h-4 w-4 text-teal-700" />
+              <HelpCircle className="h-4 w-4 text-indigo-600" />
               Suggested Follow-Up Questions for Clinician
             </p>
             <ul className="mt-2 list-disc space-y-1.5 pl-4 text-xs sm:text-sm text-slate-800">
@@ -537,16 +608,16 @@ export default function HandoffResult({
         </div>
 
         {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-3xl border-t border-slate-200 bg-slate-50 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-b-3xl border-t border-slate-200 bg-slate-50 px-5 py-4 print:hidden">
           <p className="text-[11px] text-slate-500">{result.safety_disclaimer}</p>
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
                 stopSpeech();
                 onOpenDiet();
               }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
             >
               🥗 {lang === "hi" ? "खानपान व परहेज़" : "Diet & Care"}
             </button>
@@ -556,15 +627,23 @@ export default function HandoffResult({
                 stopSpeech();
                 onOpenReminders();
               }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100"
             >
               <Pill className="h-4 w-4" />
               {lang === "hi" ? "दवाई रिमाइंडर" : "Medicine Reminders"}
             </button>
             <button
               type="button"
+              onClick={() => window.print()}
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+            >
+              <Printer className="h-4 w-4" />
+              Print Slip
+            </button>
+            <button
+              type="button"
               onClick={handleCopy}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-100"
             >
               {copied ? (
                 <>
@@ -574,7 +653,7 @@ export default function HandoffResult({
               ) : (
                 <>
                   <ClipboardCopy className="h-4 w-4" />
-                  Copy Doctor Note
+                  Copy Note
                 </>
               )}
             </button>
@@ -584,10 +663,10 @@ export default function HandoffResult({
                 stopSpeech();
                 onReset();
               }}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-indigo-950 px-4 py-2 text-xs font-bold text-white transition hover:bg-indigo-900"
             >
               <RotateCcw className="h-4 w-4" />
-              नया मरीज़ (New Patient)
+              {lang === "hi" ? "नया मरीज़" : "New Patient"}
             </button>
           </div>
         </div>
